@@ -75,12 +75,20 @@
   .brandtext { min-width: 0; }
   .uni { font-weight: 700; font-size: 1.1rem; line-height: 1.2; }
   .lab { color: var(--muted); font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; margin-top: 2px; }
+  #wpListBox { display: grid; gap: 4px; margin-top: 12px; font-family: var(--mono); font-size: 0.82rem; overflow-wrap: anywhere; }
+  .row select { flex: 1 1 140px; min-width: 0; min-height: 48px; font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  #missionStart.confirm { background: var(--danger); border-color: var(--danger); color: var(--danger-fg); }
   #dList { display: grid; gap: 4px; margin-top: 12px; font-family: var(--mono); font-size: 0.82rem; overflow-wrap: anywhere; }
   .check { display: flex; align-items: center; gap: 10px; margin-top: 10px; min-height: 44px; }
   .check input { width: 20px; height: 20px; flex: none; }
   #voiceBtn[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: var(--danger-fg); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  #map { height: 340px; border-radius: 8px; margin-bottom: 12px; border: 1px solid var(--line); background: var(--bg); z-index: 0; }
+  .wpn { background: var(--accent); color: var(--accent-fg); border: 2px solid #fff; border-radius: 50%; width: 26px; height: 26px; line-height: 22px; text-align: center; font-weight: 700; font-size: 0.8rem; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .dronedot { background: #1e6fff; border: 3px solid #fff; border-radius: 50%; width: 18px; height: 18px; box-shadow: 0 0 0 4px rgba(30,111,255,.35); }
+  #mapNote { display: none; }
 </style>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 </head>
 <body>
 <main>
@@ -162,6 +170,48 @@
   </section>
 
   <section class="panel">
+    <h2>Waypoint mission</h2>
+    <div id="map" role="application" aria-label="Waypoint map"></div>
+    <p id="mapNote" class="banner">The map needs internet on this computer. You can still add waypoints with the boxes below.</p>
+    <p class="note" style="margin:0 0 12px">Click the map to add a waypoint at the altitude below. Drag a numbered pin to move it. Right-click a pin to delete it. The blue dot is the drone and red dots are potholes.</p>
+    <div class="row">
+      <input id="wpLatLon" type="text" inputmode="decimal" placeholder="Lat, lon (paste from Maps)" autocomplete="off" aria-label="Latitude and longitude" style="flex:3 1 200px">
+      <input id="wpAlt" type="number" inputmode="decimal" min="3" max="10" step="1" value="5" aria-label="Waypoint altitude in metres" style="flex:1 1 70px">
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="wpAdd" disabled style="flex:1 1 130px">Add waypoint</button>
+      <button id="wpHere" disabled style="flex:1 1 130px">Add drone position</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button data-cmd="wp del" class="cmd" disabled style="flex:1 1 100px">Remove last</button>
+      <button data-cmd="wp clear" class="cmd" disabled style="flex:1 1 100px">Clear all</button>
+      <button data-cmd="wp list" class="cmd" disabled style="flex:1 1 100px">Refresh list</button>
+    </div>
+    <div id="wpListBox" data-empty="1">No waypoints on the drone yet.</div>
+    <div class="row" style="margin-top:12px; align-items:center">
+      <label for="wpEnd" style="flex:none">After the last waypoint</label>
+      <select id="wpEnd" disabled aria-label="Action after the last waypoint">
+        <option value="rtl">Return home</option>
+        <option value="land">Land there</option>
+        <option value="hover">Hover</option>
+      </select>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="missionStart" class="primary" disabled style="flex:1 1 100%">Start mission</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button data-cmd="mission pause" class="cmd" disabled style="flex:1 1 120px">Pause (Loiter)</button>
+      <button data-cmd="mission resume" class="cmd" disabled style="flex:1 1 120px">Resume</button>
+      <button data-cmd="rtl" class="cmd danger" disabled style="flex:1 1 120px">Abort: return home</button>
+    </div>
+    <dl class="readout" style="margin:12px 0 0">
+      <div><dt>Mission item</dt><dd id="mItem">-</dd></div>
+      <div><dt>Waypoints</dt><dd id="mCount">0</dd></div>
+    </dl>
+    <p class="note">Build the route, check the list, then arm in Guided mode and tap Start mission twice. The Pi sends the route to the flight controller and switches to Auto, so the drone keeps flying it even if the radio drops. It needs a GPS fix. Waypoints must be 3 to 10 m high and within 200 m of the drone. Switch to Loiter or RTL on the RC transmitter to take over at any time.</p>
+  </section>
+
+  <section class="panel">
     <h2>Pothole detection</h2>
     <div class="row">
       <button id="detectBtn" class="primary" disabled aria-pressed="false" style="flex:1 1 200px">Start detection</button>
@@ -184,7 +234,7 @@
     <p id="heard" class="note">Heard: nothing yet</p>
     <p id="pending" class="banner" hidden></p>
     <p id="voiceUnsupported" class="banner" hidden>Voice recognition is not available in this browser. Use Chrome.</p>
-    <p class="note">Say "drone status", "drone guided", "drone loiter", "drone stabilize", "drone land", "drone return home" or "drone disarm". "Drone arm" arms the motors straight away. "Drone forward", "drone backward", "drone left", "drone right", "drone roll left" and "drone roll right" move it (left and right turn, roll slides sideways). Takeoff takes two steps: say "drone takeoff 3 meters", then "drone confirm" within 8 seconds. Say "drone start detection" or "drone stop detection" for pothole detection. Say "cancel" to drop a pending command and "drone stop listening" to turn the microphone off.</p>
+    <p class="note">Say "drone status", "drone guided", "drone loiter", "drone stabilize", "drone land", "drone return home" or "drone disarm". "Drone arm" arms the motors straight away. "Drone forward", "drone backward", "drone left", "drone right", "drone roll left" and "drone roll right" move it (left and right turn, roll slides sideways). Takeoff takes two steps: say "drone takeoff 3 meters", then "drone confirm" within 8 seconds. Waypoints: say "drone mark waypoint" to save the drone's position, "drone start mission" then "drone confirm" to fly the route, "drone pause mission", "drone resume mission" and "drone clear waypoints". Say "drone start detection" or "drone stop detection" for pothole detection. Say "cancel" to drop a pending command and "drone stop listening" to turn the microphone off.</p>
     <p class="note">Chrome sends the audio to Google for recognition, so you need internet on the device running this page.</p>
   </section>
 
@@ -201,6 +251,7 @@
   <p class="note">COEAS Lab, Vignan University</p>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 (function () {
   var port = null, writer = null, reader = null, keepReading = false;
@@ -220,7 +271,7 @@
   }
 
   function setConnected(on) {
-    document.querySelectorAll('.cmd, #armBtn, #takeoffBtn, #statusBtn, #autoBtn, #sendBtn, #disconnectBtn, #detectBtn')
+    document.querySelectorAll('.cmd, #armBtn, #takeoffBtn, #statusBtn, #autoBtn, #sendBtn, #disconnectBtn, #detectBtn, #wpAdd, #wpHere, #wpEnd, #missionStart')
       .forEach(function (b) { b.disabled = !on; });
     $('connectBtn').disabled = on;
     if (!on) { setAuto(false); setDetect('off'); $('linkText').textContent = 'Not connected'; $('dot').className = 'dot'; }
@@ -286,6 +337,18 @@
       return;
     }
     var low = line.toLowerCase();
+    if (/^wps /.test(low)) { var wc = /count=(\d+)/.exec(low); speak((wc ? wc[1] : 'No') + ' waypoints on the drone'); return; }
+    if (/^wp \d+ /.test(low)) return;
+    if (/^wp: added/.test(low)) { speak('Waypoint added'); return; }
+    if (/^wp: moved/.test(low)) { speak('Waypoint moved'); return; }
+    if (/^wp: \d+ left/.test(low)) { speak('Waypoint removed'); return; }
+    if (/^wp: cleared/.test(low)) { speak('Waypoints cleared'); return; }
+    if (/^mission: started/.test(low)) { speak('Mission started'); return; }
+    if (/^mission: paused/.test(low)) { speak('Mission paused'); return; }
+    if (/^mission: resume requested/.test(low)) { speak('Resuming mission'); return; }
+    var mi = /^mission at item (\d+)/.exec(low);
+    if (mi) { speak('Mission item ' + mi[1]); return; }
+    if (/^mission: /.test(low)) { speak('Mission not started. ' + low.replace(/^mission: /, '')); return; }
     var dsp = /^detect: (on|off|starting|stopping|already on|already off)/.exec(low);
     if (dsp) {
       speak({ 'on': 'Pothole detection is on', 'off': 'Pothole detection is off',
@@ -333,7 +396,71 @@
     var d = document.createElement('div');
     d.textContent = '#' + n + '  ' + Math.round(parseFloat(conf) * 100) + '%  ' + where;
     list.insertBefore(d, list.firstChild);
+    var pl = /lat=(-?[\d.]+) lon=(-?[\d.]+)/.exec(where);
+    if (pl && map) L.circleMarker([parseFloat(pl[1]), parseFloat(pl[2])], { radius: 6, color: '#fff', weight: 1, fillColor: '#e05a5a', fillOpacity: 0.95 }).bindTooltip('Pothole #' + n).addTo(potLayer);
     while (list.childNodes.length > 6) list.removeChild(list.lastChild);
+  }
+
+  var wpRows = [];   // waypoints as {n, lat, lon, alt}
+  function renderWp() {
+    var box = $('wpListBox');
+    box.textContent = '';
+    box.dataset.empty = wpRows.length ? '0' : '1';
+    if (!wpRows.length) box.textContent = 'No waypoints on the drone yet.';
+    wpRows.forEach(function (w) {
+      var d = document.createElement('div');
+      d.textContent = '#' + w.n + '  ' + w.lat + ', ' + w.lon + '  ' + w.alt + ' m';
+      box.appendChild(d);
+    });
+    drawMap();
+  }
+
+  // ---- map (Leaflet, needs internet for the tiles) ----
+  var map = null, wpLayer = null, droneMark = null, potLayer = null, centred = false;
+  if (window.L) {
+    map = L.map('map', { zoomControl: true }).setView([17.385, 78.486], 5);
+    var street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' });
+    var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagery &copy; Esri' });
+    sat.addTo(map);
+    L.control.layers({ 'Satellite': sat, 'Street': street }).addTo(map);
+    wpLayer = L.layerGroup().addTo(map);
+    potLayer = L.layerGroup().addTo(map);
+    street.on('tileerror', function () { $('mapNote').style.display = 'block'; });
+    sat.on('tileerror', function () { $('mapNote').style.display = 'block'; });
+    map.on('click', function (e) {
+      if (!writer) { log('Connect the radio before adding waypoints', 'sys'); return; }
+      var alt = wpAltValue();
+      if (!isNaN(alt)) send('wp add ' + e.latlng.lat.toFixed(6) + ' ' + e.latlng.lng.toFixed(6) + ' ' + alt);
+    });
+  } else { $('map').hidden = true; $('mapNote').style.display = 'block'; }
+
+  function drawMap() {
+    if (!map) return;
+    wpLayer.clearLayers();
+    var pts = [];
+    wpRows.forEach(function (w) {
+      var ll = [parseFloat(w.lat), parseFloat(w.lon)];
+      pts.push(ll);
+      var mk = L.marker(ll, {
+        draggable: true,
+        icon: L.divIcon({ className: '', html: '<div class="wpn">' + w.n + '</div>', iconSize: [26, 26], iconAnchor: [13, 13] })
+      }).addTo(wpLayer);
+      mk.bindTooltip(w.alt + ' m');
+      mk.on('dragend', function () {
+        var p = mk.getLatLng();
+        send('wp set ' + w.n + ' ' + p.lat.toFixed(6) + ' ' + p.lng.toFixed(6) + ' ' + w.alt);
+      });
+      mk.on('contextmenu', function () { send('wp del ' + w.n); });
+    });
+    if (pts.length > 1) L.polyline(pts, { color: '#3fcf9f', weight: 3 }).addTo(wpLayer);
+    if (pts.length && !centred) { map.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 18 }); centred = true; }
+  }
+  function setDronePos(lat, lon) {
+    if (!map) return;
+    var ll = [lat, lon];
+    if (!droneMark) droneMark = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="dronedot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
+    else droneMark.setLatLng(ll);
+    if (!centred) { map.setView(ll, 18); centred = true; }
   }
 
   function handleLine(line) {
@@ -353,6 +480,18 @@
     if (/^detect: error/i.test(line)) setDetect('off');
     var dst = /detect=(\w+)\s+potholes=(\d+)/.exec(line);
     if (dst) { setDetect(dst[1]); $('dCount').textContent = dst[2]; }
+    var wh = /^WPS count=(\d+) end=(\w+)/.exec(line);
+    if (wh) {
+      $('mCount').textContent = wh[1]; $('wpEnd').value = wh[2];
+      wpRows = []; renderWp();
+    }
+    var wr = /^WP (\d+) (\S+) (\S+) (\S+)$/.exec(line);
+    if (wr) { wpRows.push({ n: wr[1], lat: wr[2], lon: wr[3], alt: wr[4] }); renderWp(); }
+    if (/^wp: (added|cleared|moved|\d+ left)/.test(line)) send('wp list');
+    var sp = /mode=.*\blat=(-?[\d.]+) lon=(-?[\d.]+)/.exec(line);
+    if (sp) setDronePos(parseFloat(sp[1]), parseFloat(sp[2]));
+    var mq = /^MISSION at item (\d+)/.exec(line);
+    if (mq) $('mItem').textContent = mq[1];
     var ph = /^POTHOLE #(\d+) conf=([\d.]+) (.*)$/i.exec(line);
     if (ph) addPothole(ph[1], ph[2], ph[3]);
   }
@@ -410,6 +549,32 @@
     if (!(alt >= 1 && alt <= 10)) { log('Altitude must be 1 to 10 m', 'sys'); return; }
     send('takeoff ' + alt);
   });
+  function wpAltValue() {
+    var alt = parseFloat($('wpAlt').value);
+    if (!(alt >= 3 && alt <= 10)) { log('Waypoint altitude must be 3 to 10 m', 'sys'); return NaN; }
+    return alt;
+  }
+  $('wpAdd').addEventListener('click', function () {
+    var n = $('wpLatLon').value.match(/-?\d+(?:\.\d+)?/g);
+    var alt = wpAltValue();
+    if (!n || n.length < 2 || isNaN(alt)) { if (!n || n.length < 2) log('Enter latitude and longitude, for example 17.385, 78.486', 'sys'); return; }
+    send('wp add ' + n[0] + ' ' + n[1] + ' ' + alt);
+    $('wpLatLon').value = '';
+  });
+  $('wpHere').addEventListener('click', function () {
+    var alt = wpAltValue();
+    if (!isNaN(alt)) send('wp here ' + alt);
+  });
+  $('wpEnd').addEventListener('change', function () { send('wp end ' + this.value); });
+  (function () {
+    var b = $('missionStart'), t = null;
+    function reset() { clearTimeout(t); t = null; b.classList.remove('confirm'); b.textContent = 'Start mission'; }
+    b.addEventListener('click', function () {
+      if (t) { reset(); send('mission start'); return; }
+      b.classList.add('confirm'); b.textContent = 'Tap again to fly the mission';
+      t = setTimeout(reset, 5000);
+    });
+  })();
   $('sendBtn').addEventListener('click', function () {
     var v = $('raw').value.trim(); if (v) { send(v); $('raw').value = ''; }
   });
@@ -496,6 +661,11 @@
       }
       if (/\b(start|begin|activate)\s+(the\s+)?detect/.test(t)) { out('detect on'); return; }
       if (/\b(stop|end|deactivate)\s+(the\s+)?detect/.test(t)) { out('detect off'); return; }
+      if (/\b(start|begin|fly)\s+(the\s+)?mission\b/.test(t)) { setPending({ cmd: 'mission start', label: 'start the waypoint mission' }); return; }
+      if (/\b(pause|hold)\s+(the\s+)?mission\b/.test(t)) { out('mission pause'); return; }
+      if (/\b(resume|continue)\s+(the\s+)?mission\b/.test(t)) { out('mission resume'); return; }
+      if (/\b(mark|add|save)\s+(a\s+)?(way\s?point|here)\b/.test(t)) { out('wp here ' + (parseFloat($('wpAlt').value) || 5)); return; }
+      if (/\bclear\s+(the\s+)?(way\s?points|route)\b/.test(t)) { out('wp clear'); return; }
       if (/\bdisarm\b/.test(t)) { out('disarm'); return; }
       if (/\barm\b/.test(t)) { out('arm yes'); return; }
       var m = /\btakeoff\b(?:\s+(?:to\s+)?(\w+))?/.exec(t);
